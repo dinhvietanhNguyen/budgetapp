@@ -296,7 +296,7 @@ function renderHistory() {
   const groups = {};
   for (const t of txs) (groups[t.date] ||= []).push(t);
   const filters = [['all', 'All'], ['expense', 'Expenses'], ['income', 'Income'], ['saving', 'Savings']];
-  const balance = summary.income - summary.expense;
+  const balance = summary.income - summary.expense - summary.saved; // "Available": what's left after spending and saving
 
   view.innerHTML = `
     ${selAcc ? `<section class="card acc-banner">
@@ -311,7 +311,7 @@ function renderHistory() {
       <div class="cal-sum">
         <div><div class="l">Income</div><div class="v income">${esc(money(summary.income))}</div></div>
         <div class="mid"><div class="l">Expense</div><div class="v expense">${esc(money(summary.expense))}</div></div>
-        <div class="end"><div class="l">Balance</div><div class="v ${balance < 0 ? 'expense' : ''}">${esc(money(balance))}</div></div>
+        <div class="end"><div class="l">Available</div><div class="v ${balance < 0 ? 'expense' : ''}">${esc(money(balance))}</div></div>
       </div>
     </section>
     <div class="seg">${filters.map(([v, l]) => `
