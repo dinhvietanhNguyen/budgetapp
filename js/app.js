@@ -12,10 +12,18 @@ const TYPES = {
   income: { label: 'Income', sign: 1, cls: 'income' },
   saving: { label: 'Save', sign: -1, cls: 'saving' },
   withdraw: { label: 'Withdraw', sign: 1, cls: 'saving' },
+  transfer: { label: 'Transfer', sign: 0, cls: 'transfer' },
+};
+const ACCOUNT_TYPES = {
+  chequing: { label: 'Chequing', emoji: '🏦' },
+  savings: { label: 'Savings account', emoji: '💰' },
+  credit: { label: 'Credit card', emoji: '💳' },
+  cash: { label: 'Cash', emoji: '💵' },
+  other: { label: 'Other', emoji: '👛' },
 };
 const CAD = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
 
-const ui = { tab: 'home', month: monthKey(new Date()), txFilter: 'all', person: '', day: null };
+const ui = { tab: 'home', month: monthKey(new Date()), txFilter: 'all', person: '', account: '', day: null };
 
 // ---------- helpers ----------
 function esc(s) {
@@ -65,6 +73,28 @@ function goalMap() { return Object.fromEntries(store.list('goal').map(g => [g.id
 function people() { return store.list('member').sort((a, b) => a.name.localeCompare(b.name)); }
 function personMap() { return Object.fromEntries(people().map(p => [p.id, p])); }
 function personName(id) { const p = store.get(id); return p ? `${p.emoji || '🙂'} ${p.name}` : ''; }
+function accounts() { return store.list('account').sort((a, b) => (a.order ?? 0) - (b.order ?? 0) || a.name.localeCompare(b.name)); }
+function accountMap() { return Object.fromEntries(accounts().map(a => [a.id, a])); }
+function accountLabel(a) { return a ? `${a.emoji || ACCOUNT_TYPES[a.type]?.emoji || '🏦'} ${a.name}` : ''; }
+// Balance = starting balance + income in − expenses out ± transfers. ("Save" only earmarks money, it stays in the account.)
+function accountBalance(id, txs) {
+  const a = store.get(id);
+  let bal = Number(a?.startBalance) || 0;
+  for (const t of txs) {
+    if (t.type === 'income' && t.accountId === id) bal += t.amount;
+    else if (t.type === 'expense' && t.accountId === id) bal -= t.amount;
+    else if (t.type === 'transfer') {
+      if (t.accountId === id) bal -= t.amount;
+      if (t.toAccountId === id) bal += t.amount;
+    }
+  }
+  return Math.round(bal * 100) / 100;
+}
+function startingTotal() { return sum(accounts(), a => a.startBalance); }
+function matchesAccount(t, id) {
+  return id === 'none' ? !t.accountId : (t.accountId === id || t.toAccountId === id);
+}
+
 function goalSaved(goalId, txs) {
   return sum(txs.filter(t => t.goalId === goalId && t.type === 'saving')) - sum(txs.filter(t => t.goalId === goalId && t.type === 'withdraw'));
 }
@@ -90,8 +120,13 @@ function monthNav() {
 // amount on the right with the time (in History) or the day (elsewhere) under it.
 function txRow(t, cats, goals, { showTime = false } = {}) {
   const type = TYPES[t.type] || TYPES.expense;
-  let icon, title;
-  if (t.type === 'expense' || t.type === 'income') {
+  const accs = accountMap();
+  let icon, title, extra = '';
+  if (t.type === 'transfer') {
+    icon = '🔁';
+    title = 'Transfer';
+    extra = `${accs[t.accountId]?.name || '?'} → ${accs[t.toAccountId]?.name || '?'}`;
+  } else if (t.type === 'expense' || t.type === 'income') {
     const c = cats[t.categoryId];
     icon = c?.emoji || (t.type === 'income' ? '💵' : '📦');
     title = c?.name || 'Uncategorized';
@@ -100,11 +135,13 @@ function txRow(t, cats, goals, { showTime = false } = {}) {
     icon = t.type === 'saving' ? '🐷' : '↩️';
     title = g ? `${t.type === 'saving' ? 'To' : 'From'} ${g.name}` : (t.type === 'saving' ? 'Moved to savings' : 'Taken from savings');
   }
-  const sub = [t.note, personName(t.memberId)].filter(Boolean).join(' · ');
-  const when = showTime
+  const sub = [extra, t.note, personName(t.memberId)].filter(Boolean).join(' · ');
+  const time = showTime
     ? (t.createdAt ? new Date(t.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
     : dayLabel(t.date);
-  const sign = type.sign > 0 ? '+' : '−';
+  const acc = t.type !== 'transfer' && accs[t.accountId];
+  const when = [time, acc ? accountLabel(acc) : ''].filter(Boolean).join(' · ');
+  const sign = type.sign > 0 ? '+' : type.sign < 0 ? '−' : '';
   return `<li data-tx="${esc(t.id)}">
     <div class="ico">${esc(icon)}</div>
     <div class="main"><div class="t">${esc(title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>
@@ -122,7 +159,7 @@ function budgetBar(spent, budget) {
 function renderHome() {
   const txs = allTx();
   const all = totals(txs);
-  const total = all.income - all.expense;
+  const total = startingTotal() + all.income - all.expense;
   const available = total - all.saved;
   const month = txs.filter(t => t.date?.startsWith(ui.month));
   const m = totals(month);
@@ -144,6 +181,8 @@ function renderHome() {
         <div><div class="l">Savings</div><div class="v">${esc(money(all.saved))}</div></div>
       </div>
     </section>
+
+    ${accountsCard(txs)}
 
     ${monthNav()}
     <section class="card">
@@ -186,6 +225,27 @@ function renderHome() {
     </section>`;
 }
 
+function accountsCard(txs) {
+  const list = accounts();
+  return `<section class="card">
+    <div class="setting-row" style="padding:0 0 4px"><h2 style="margin:0">Accounts</h2>
+      <button class="link-btn" data-action="new-account">+ Add</button></div>
+    ${list.length ? `<ul class="list">${list.map(a => {
+      const bal = accountBalance(a.id, txs);
+      const owed = a.type === 'credit';
+      return `<li data-account="${esc(a.id)}">
+        <div class="ico">${esc(a.emoji || ACCOUNT_TYPES[a.type]?.emoji || '🏦')}</div>
+        <div class="main"><div class="t">${esc(a.name)}</div><div class="s">${esc(ACCOUNT_TYPES[a.type]?.label || 'Account')}</div></div>
+        <div class="right">
+          <div class="amt ${bal < 0 ? 'expense' : ''}">${esc(money(bal))}</div>
+          ${owed ? `<div class="when">${bal < 0 ? `owed ${esc(money(-bal))}` : 'paid off'}</div>` : ''}
+        </div>
+      </li>`;
+    }).join('')}</ul>`
+      : '<div class="empty">Add your bank accounts, credit cards and cash to see a balance for each.</div>'}
+  </section>`;
+}
+
 function byPersonCard(month) {
   const ps = people();
   if (!ps.length) return '';
@@ -223,6 +283,11 @@ function renderHistory() {
   const cats = catMap(), goals = goalMap();
   let all = allTx();
   if (ui.person) all = all.filter(t => (t.memberId || 'none') === ui.person);
+  const accList = accounts();
+  const selAcc = ui.account && ui.account !== 'none' ? store.get(ui.account) : null;
+  if (ui.account && ui.account !== 'none' && !selAcc) ui.account = '';
+  const accBalance = selAcc ? accountBalance(selAcc.id, allTx()) : 0;
+  if (ui.account) all = all.filter(t => matchesAccount(t, ui.account));
   const summary = totals(all.filter(t => t.date?.startsWith(ui.month))); // Income / Expense / Balance for the month
   if (ui.txFilter !== 'all') all = all.filter(t => ui.txFilter === 'saving' ? (t.type === 'saving' || t.type === 'withdraw') : t.type === ui.txFilter);
   if (ui.day && !ui.day.startsWith(ui.month)) ui.day = null;
@@ -234,6 +299,12 @@ function renderHistory() {
   const balance = summary.income - summary.expense;
 
   view.innerHTML = `
+    ${selAcc ? `<section class="card acc-banner">
+      <div class="ico">${esc(selAcc.emoji || '🏦')}</div>
+      <div class="main"><div class="t">${esc(selAcc.name)}</div><div class="s">Balance ${esc(money(accBalance))}</div></div>
+      <button class="link-btn" data-edit-account="${esc(selAcc.id)}">Edit</button>
+      <button class="link-btn" data-action="clear-account" aria-label="Show all accounts">✕</button>
+    </section>` : ''}
     ${monthNav()}
     <section class="card cal">
       ${calendar(all)}
@@ -246,11 +317,18 @@ function renderHistory() {
     <div class="seg">${filters.map(([v, l]) => `
       <label><input type="radio" name="txFilter" value="${v}" ${ui.txFilter === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
     </div>
-    ${ps.length ? `<label class="field"><select id="personFilter">
-      <option value="">Everyone</option>
-      ${ps.map(p => `<option value="${esc(p.id)}" ${ui.person === p.id ? 'selected' : ''}>${esc(p.emoji || '🙂')} ${esc(p.name)}</option>`).join('')}
-      <option value="none" ${ui.person === 'none' ? 'selected' : ''}>Not set</option>
-    </select></label>` : ''}
+    ${ps.length || accList.length ? `<div class="row2">
+      ${accList.length ? `<label class="field"><select id="accountFilter">
+        <option value="">All accounts</option>
+        ${accList.map(a => `<option value="${esc(a.id)}" ${ui.account === a.id ? 'selected' : ''}>${esc(accountLabel(a))}</option>`).join('')}
+        <option value="none" ${ui.account === 'none' ? 'selected' : ''}>No account</option>
+      </select></label>` : ''}
+      ${ps.length ? `<label class="field"><select id="personFilter">
+        <option value="">Everyone</option>
+        ${ps.map(p => `<option value="${esc(p.id)}" ${ui.person === p.id ? 'selected' : ''}>${esc(p.emoji || '🙂')} ${esc(p.name)}</option>`).join('')}
+        <option value="none" ${ui.person === 'none' ? 'selected' : ''}>Not set</option>
+      </select></label>` : ''}
+    </div>` : ''}
     ${ui.day ? `<div class="setting-row" style="padding:0 4px 8px">
         <span class="muted small">Showing one day</span>
         <button class="link-btn" data-action="clear-day">Show whole month</button>
@@ -423,7 +501,15 @@ function renderSettings() {
       </div>`;
   }
 
+  const theme = window.budgetTheme?.get() || 'system';
   view.innerHTML = `
+    <section class="card">
+      <h2>Appearance</h2>
+      <div class="seg" style="margin:0">${[['system', 'Automatic'], ['light', '☀️ Light'], ['dark', '🌙 Dark']].map(([v, l]) => `
+        <label><input type="radio" name="theme" value="${v}" ${theme === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
+      </div>
+      <p class="muted small" style="margin:8px 0 0">Automatic follows your phone's setting. You can also tap ${window.budgetTheme?.isDark() ? '☀️' : '🌙'} at the top.</p>
+    </section>
     ${peopleCard()}
     <section class="card"><h2>Sync account</h2>${account}</section>
     <section class="card">
@@ -501,13 +587,28 @@ function openMemberForm(m = {}) {
     });
 }
 
+function accountOptions(selected, { none = true } = {}) {
+  return `<option value="">${none ? '— No account —' : '— Choose —'}</option>` + accounts()
+    .map(a => `<option value="${esc(a.id)}" ${a.id === selected ? 'selected' : ''}>${esc(accountLabel(a))}</option>`).join('')
+    + `<option value="__new">➕ Add account…</option>`;
+}
+
+// Quick add from inside the transaction form (full details can be edited later on Home → Accounts).
+function quickAddAccount(select, keepSelected) {
+  const name = (prompt('Account name (e.g. TD Chequing, Visa):') || '').trim();
+  const id = name ? store.save('account', { name, type: 'chequing', emoji: '🏦', startBalance: 0, order: accounts().length }) : keepSelected;
+  select.innerHTML = accountOptions(id, { none: select.name === 'accountId' });
+  if (name) toast('Account added — set its balance later on Home');
+}
+
 function openTxForm(tx = {}) {
   const isNew = !tx.id;
   let type = tx.type || 'expense';
+  const defAccount = isNew ? (tx.accountId ?? store.getMeta('lastAccount') ?? '') : tx.accountId;
   openSheet(`
     <form>
       <h3>${isNew ? 'New transaction' : 'Edit transaction'}</h3>
-      <div class="seg">${Object.entries(TYPES).map(([k, v]) => `
+      <div class="seg seg-sm">${Object.entries(TYPES).map(([k, v]) => `
         <label><input type="radio" name="type" value="${k}" ${k === type ? 'checked' : ''}><span>${v.label}</span></label>`).join('')}
       </div>
       <label class="field"><span>Amount</span>
@@ -515,6 +616,8 @@ function openTxForm(tx = {}) {
           value="${tx.amount != null ? esc(tx.amount) : ''}"></label>
       <label class="field" id="catField"><span>Category</span><select name="categoryId"></select></label>
       <label class="field" id="goalField"><span>Savings goal</span><select name="goalId">${goalOptions(tx.goalId)}</select></label>
+      <label class="field" id="accField"><span id="accLabel">Account</span><select name="accountId">${accountOptions(defAccount)}</select></label>
+      <label class="field" id="toField"><span>To account</span><select name="toAccountId">${accountOptions(tx.toAccountId, { none: false })}</select></label>
       <div class="row2">
         <label class="field"><span>Made by</span><select name="memberId">${memberOptions(isNew ? (tx.memberId ?? store.getMeta('me')) : tx.memberId)}</select></label>
         <label class="field"><span>Date</span><input type="date" name="date" value="${esc(tx.date || today())}" required></label>
@@ -532,8 +635,15 @@ function openTxForm(tx = {}) {
         note: fd.get('note').trim(), createdAt: tx.createdAt || Date.now(),
         memberId: fd.get('memberId') || null,
       };
-      if (t === 'expense' || t === 'income') rec.categoryId = fd.get('categoryId') || null;
-      else rec.goalId = fd.get('goalId') || null;
+      const acc = fd.get('accountId') === '__new' ? null : (fd.get('accountId') || null);
+      if (t === 'expense' || t === 'income') { rec.categoryId = fd.get('categoryId') || null; rec.accountId = acc; }
+      else if (t === 'transfer') {
+        rec.accountId = acc;
+        rec.toAccountId = fd.get('toAccountId') || null;
+        if (!rec.accountId || !rec.toAccountId || rec.toAccountId === '__new') { toast('Pick both accounts'); return false; }
+        if (rec.accountId === rec.toAccountId) { toast('From and To must be different accounts'); return false; }
+      } else rec.goalId = fd.get('goalId') || null;
+      if (acc) store.setMeta('lastAccount', acc);
       store.save('tx', rec);
       toast(isNew ? 'Added' : 'Saved');
     },
@@ -546,11 +656,22 @@ function openTxForm(tx = {}) {
   const update = () => {
     type = form.type.value;
     const withCat = type === 'expense' || type === 'income';
+    const isTransfer = type === 'transfer';
     form.querySelector('#catField').hidden = !withCat;
-    form.querySelector('#goalField').hidden = withCat;
+    form.querySelector('#goalField').hidden = withCat || isTransfer;
+    form.querySelector('#accField').hidden = !(withCat || isTransfer);
+    form.querySelector('#toField').hidden = !isTransfer;
+    form.querySelector('#accLabel').textContent = isTransfer ? 'From account' : type === 'income' ? 'Received into' : 'Paid from';
     if (withCat) form.categoryId.innerHTML = catOptions(type, tx.categoryId);
   };
   form.querySelectorAll('input[name=type]').forEach(r => r.addEventListener('change', update));
+  for (const sel of [form.accountId, form.toAccountId]) {
+    let prev = sel.value;
+    sel.addEventListener('change', () => {
+      if (sel.value === '__new') quickAddAccount(sel, prev);
+      prev = sel.value;
+    });
+  }
   form.memberId.addEventListener('change', () => {
     if (form.memberId.value !== '__new') return;
     const name = (prompt('Name of the person:') || '').trim();
@@ -560,6 +681,60 @@ function openTxForm(tx = {}) {
   });
   update();
   if (isNew) setTimeout(() => form.amount.focus(), 50);
+}
+
+function openAccountForm(acc = {}) {
+  const isNew = !acc.id;
+  const type = acc.type || 'chequing';
+  const start = Number(acc.startBalance) || 0;
+  openSheet(`
+    <form>
+      <h3>${isNew ? 'Add account' : 'Edit account'}</h3>
+      <label class="field"><span>Type</span><select name="type">${Object.entries(ACCOUNT_TYPES)
+        .map(([k, v]) => `<option value="${k}" ${k === type ? 'selected' : ''}>${v.emoji} ${v.label}</option>`).join('')}</select></label>
+      <div class="row2">
+        <label class="field" style="flex:0 0 80px"><span>Icon</span><input name="emoji" maxlength="4" value="${esc(acc.emoji || ACCOUNT_TYPES[type].emoji)}"></label>
+        <label class="field"><span>Name</span><input name="name" required maxlength="30" placeholder="e.g. TD Chequing" value="${esc(acc.name || '')}"></label>
+      </div>
+      <label class="field"><span id="startLabel"></span>
+        <input name="start" inputmode="decimal" placeholder="0.00" value="${start ? esc(Math.abs(start)) : ''}"></label>
+      <p class="muted small" id="startHint" style="margin-top:-4px"></p>
+      <button class="btn">${isNew ? 'Add' : 'Save'}</button>
+      ${isNew ? '' : `<button class="btn secondary" data-sheet="history">See transactions</button>
+        <button class="btn danger" data-sheet="delete">Delete account</button>`}
+    </form>`,
+    fd => {
+      const t = fd.get('type');
+      let startBalance = parseAmount(fd.get('start') || 0);
+      if (!Number.isFinite(startBalance)) startBalance = 0;
+      if (t === 'credit') startBalance = -Math.abs(startBalance); // money owed counts against your balance
+      store.save('account', {
+        id: acc.id, name: fd.get('name').trim(), type: t,
+        emoji: fd.get('emoji').trim() || ACCOUNT_TYPES[t].emoji, startBalance,
+        order: acc.order ?? accounts().length,
+      });
+      toast('Saved');
+    },
+    action => {
+      if (action === 'history') { ui.account = acc.id; ui.tab = 'tx'; ui.day = null; return true; }
+      if (action === 'delete' && confirm(`Delete "${acc.name}"? Its transactions stay, but won't belong to an account.`)) {
+        store.remove(acc.id);
+        if (ui.account === acc.id) ui.account = '';
+        return true;
+      }
+      return false;
+    });
+  const form = sheet.querySelector('form');
+  const update = () => {
+    const credit = form.type.value === 'credit';
+    form.querySelector('#startLabel').textContent = credit ? 'Amount owed right now' : (isNew ? 'Current balance' : 'Starting balance');
+    form.querySelector('#startHint').textContent = credit
+      ? 'Enter what you owe as a positive number. Card purchases add to it; transfers (payments) reduce it.'
+      : 'What the account has right now, before the transactions you add here.';
+    if (isNew) form.emoji.value = ACCOUNT_TYPES[form.type.value].emoji;
+  };
+  form.type.addEventListener('change', update);
+  update();
 }
 
 function openCatForm(cat = {}) {
@@ -630,9 +805,10 @@ function download(name, text, type) {
 function exportCsv() {
   const cats = catMap(), goals = goalMap();
   const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
-  const ppl = personMap();
-  const rows = [['Date', 'Type', 'Amount (CAD)', 'Category', 'Goal', 'Made by', 'Note']].concat(allTx().map(t => [
-    t.date, t.type, t.amount, cats[t.categoryId]?.name || '', goals[t.goalId]?.name || '', ppl[t.memberId]?.name || '', t.note || '',
+  const ppl = personMap(), accs = accountMap();
+  const rows = [['Date', 'Type', 'Amount (CAD)', 'Category', 'Goal', 'Account', 'To account', 'Made by', 'Note']].concat(allTx().map(t => [
+    t.date, t.type, t.amount, cats[t.categoryId]?.name || '', goals[t.goalId]?.name || '',
+    accs[t.accountId]?.name || '', accs[t.toAccountId]?.name || '', ppl[t.memberId]?.name || '', t.note || '',
   ]));
   download(`budget-${today()}.csv`, rows.map(r => r.map(q).join(',')).join('\n'), 'text/csv');
 }
@@ -649,11 +825,28 @@ $('#fab').addEventListener('click', () => openTxForm(
   ui.tab === 'goals' ? { type: 'saving' } : ui.tab === 'tx' && ui.day ? { date: ui.day } : {}));
 $('#syncBadge').addEventListener('click', () => { ui.tab = 'settings'; render(); });
 
+function updateThemeBtn() {
+  const dark = window.budgetTheme?.isDark();
+  $('#themeBtn').textContent = dark ? '☀️' : '🌙';
+  $('#themeBtn').setAttribute('aria-label', dark ? 'Switch to light mode' : 'Switch to dark mode');
+}
+$('#themeBtn').addEventListener('click', () => {
+  window.budgetTheme.toggle();
+  updateThemeBtn();
+  if (ui.tab === 'settings') render();
+});
+window.matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change', updateThemeBtn);
+updateThemeBtn();
+
 view.addEventListener('click', async e => {
-  const el = e.target.closest('[data-day],[data-month],[data-tx],[data-cat],[data-goal],[data-member],[data-person],[data-goto],[data-action]');
+  const el = e.target.closest('[data-day],[data-month],[data-tx],[data-cat],[data-goal],[data-member],[data-person],[data-account],[data-edit-account],[data-goto],[data-action]');
   if (!el) return;
   const d = el.dataset;
-  if (d.day) {
+  if (d.account) { ui.account = d.account; ui.tab = 'tx'; ui.day = null; render(); window.scrollTo(0, 0); }
+  else if (d.editAccount) openAccountForm(store.get(d.editAccount));
+  else if (d.action === 'new-account') openAccountForm();
+  else if (d.action === 'clear-account') { ui.account = ''; render(); }
+  else if (d.day) {
     if (!d.day.startsWith(ui.month)) { ui.month = d.day.slice(0, 7); ui.day = d.day; } // tapped a faded day of another month
     else ui.day = ui.day === d.day ? null : d.day;
     render();
@@ -681,6 +874,8 @@ view.addEventListener('click', async e => {
 view.addEventListener('change', async e => {
   if (e.target.id === 'me') { store.setMeta('me', e.target.value || null); toast('Saved'); }
   if (e.target.id === 'personFilter') { ui.person = e.target.value; render(); }
+  if (e.target.id === 'accountFilter') { ui.account = e.target.value; render(); }
+  if (e.target.name === 'theme') { window.budgetTheme.set(e.target.value); updateThemeBtn(); render(); }
   if (e.target.name === 'txFilter') { ui.txFilter = e.target.value; render(); }
   if (e.target.id === 'importFile' && e.target.files[0]) {
     try {

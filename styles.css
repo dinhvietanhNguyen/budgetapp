@@ -13,25 +13,31 @@
   --radius: 16px;
   --safe-top: env(safe-area-inset-top);
   --safe-bottom: env(safe-area-inset-bottom);
-  color-scheme: light dark;
+  --on-brand: #ffffff;
+  --hero-chip: rgb(255 255 255 / 0.14);
+  color-scheme: light;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0b0f14;
-    --card: #161b22;
-    --text: #f3f4f6;
-    --muted: #9ca3af;
-    --line: #262c36;
-    --brand: #2dd4bf;
-    --brand-soft: #134e4a;
-    --income: #4ade80;
-    --expense: #f87171;
-    --saving: #60a5fa;
-    --warn: #fbbf24;
-  }
+/* Dark theme: set by js/theme.js as <html data-theme="dark"> (follows the phone, or the user's choice) */
+:root[data-theme="dark"] {
+  --bg: #0b0f14;
+  --card: #161b22;
+  --text: #f3f4f6;
+  --muted: #9ca3af;
+  --line: #262c36;
+  --brand: #2dd4bf;
+  --brand-soft: #134e4a;
+  --income: #4ade80;
+  --expense: #f87171;
+  --saving: #60a5fa;
+  --warn: #fbbf24;
+  --on-brand: #042f2e;
+  --hero-chip: rgb(0 0 0 / 0.12);
+  color-scheme: dark;
 }
+body { transition: background-color 0.2s, color 0.2s; }
 
 * { box-sizing: border-box; }
+[hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
@@ -56,6 +62,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
   padding: 5px 11px; font-size: 13px; color: var(--muted); cursor: pointer;
 }
 .sync-badge.ok { color: var(--income); }
+.top-actions { display: flex; align-items: center; gap: 8px; }
+.icon-btn {
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--line); background: var(--card);
+  font-size: 16px; cursor: pointer; display: grid; place-items: center; padding: 0;
+}
 .sync-badge.err { color: var(--expense); }
 
 .view { padding: 4px 16px calc(var(--safe-bottom) + 110px); max-width: 640px; margin: 0 auto; }
@@ -66,14 +77,13 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 .card h2 { font-size: 15px; margin: 0 0 12px; color: var(--muted); font-weight: 600; }
 
-.hero { background: var(--brand); color: #fff; }
+.hero { background: var(--brand); color: var(--on-brand); }
 .hero .label { opacity: 0.85; font-size: 14px; }
 .hero .big { font-size: 36px; font-weight: 700; letter-spacing: -0.02em; margin: 2px 0 14px; }
 .hero .row { display: flex; gap: 12px; }
-.hero .row > div { flex: 1; background: rgb(255 255 255 / 0.14); border-radius: 12px; padding: 10px 12px; }
+.hero .row > div { flex: 1; background: var(--hero-chip); border-radius: 12px; padding: 10px 12px; }
 .hero .row .v { font-weight: 700; font-size: 17px; }
 .hero .row .l { font-size: 12px; opacity: 0.85; }
-@media (prefers-color-scheme: dark) { .hero { color: #042f2e; } .hero .row > div { background: rgb(0 0 0 / 0.12); } }
 
 .month-nav { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 12px; }
 .month-nav button { border: none; background: var(--card); border-radius: 10px; width: 40px; height: 36px; font-size: 18px; cursor: pointer; }
@@ -155,10 +165,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .fab {
   position: fixed; right: 20px; bottom: calc(var(--safe-bottom) + 78px); z-index: 6;
   width: 58px; height: 58px; border-radius: 50%; border: none;
-  background: var(--brand); color: #fff; font-size: 32px; line-height: 1;
+  background: var(--brand); color: var(--on-brand); font-size: 32px; line-height: 1;
   box-shadow: 0 6px 18px rgb(0 0 0 / 0.25); cursor: pointer;
 }
-@media (prefers-color-scheme: dark) { .fab { color: #042f2e; } }
 
 .tabbar {
   position: fixed; left: 0; right: 0; bottom: 0; z-index: 5;
@@ -194,6 +203,18 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .seg span { display: block; padding: 8px 2px; border-radius: 10px; font-size: 14px; cursor: pointer; }
 .seg input:checked + span { background: var(--card); font-weight: 600; box-shadow: 0 1px 3px rgb(0 0 0 / 0.12); }
 
+.seg-sm span { font-size: 13px; padding: 8px 0; }
+.transfer { color: var(--muted); }
+.acc-banner { display: flex; align-items: center; gap: 12px; padding: 12px 16px; }
+.acc-banner .ico {
+  width: 40px; height: 40px; border-radius: 12px; background: var(--bg);
+  display: grid; place-items: center; font-size: 20px; flex: none;
+}
+.acc-banner .main { flex: 1; min-width: 0; }
+.acc-banner .t { font-weight: 700; }
+.acc-banner .s { font-size: 13px; color: var(--muted); }
+.acc-banner .link-btn { padding: 6px; }
+
 .field { display: block; margin-bottom: 12px; }
 .field > span { display: block; font-size: 13px; color: var(--muted); margin-bottom: 4px; }
 .field input, .field select, .field textarea {
@@ -206,9 +227,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .btn {
   display: block; width: 100%; padding: 14px; border-radius: 12px; border: none;
-  background: var(--brand); color: #fff; font-weight: 700; font-size: 16px; cursor: pointer; margin-top: 6px;
+  background: var(--brand); color: var(--on-brand); font-weight: 700; font-size: 16px; cursor: pointer; margin-top: 6px;
 }
-@media (prefers-color-scheme: dark) { .btn { color: #042f2e; } }
 .btn.secondary { background: var(--bg); color: var(--text); }
 .btn.danger { background: none; color: var(--expense); }
 .btn:disabled { opacity: 0.5; }

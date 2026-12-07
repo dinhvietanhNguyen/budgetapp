@@ -1,9 +1,9 @@
 // Service worker: makes the app open offline. Bump VERSION when you deploy changes.
-const VERSION = 'v4';
+const VERSION = 'v5';
 const CACHE = `budget-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
-  'js/app.js', 'js/store.js', 'js/sync.js', 'js/config.js',
+  'js/app.js', 'js/theme.js', 'js/store.js', 'js/sync.js', 'js/config.js',
   'icons/icon-192.png', 'icons/icon-512.png', 'icons/apple-touch-icon.png',
 ];
 
