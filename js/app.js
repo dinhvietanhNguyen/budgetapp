@@ -15,7 +15,7 @@ const TYPES = {
 };
 const CAD = new Intl.NumberFormat('en-CA', { style: 'currency', currency: 'CAD' });
 
-const ui = { tab: 'home', month: monthKey(new Date()), txFilter: 'all', person: '' };
+const ui = { tab: 'home', month: monthKey(new Date()), txFilter: 'all', person: '', day: null };
 
 // ---------- helpers ----------
 function esc(s) {
@@ -81,31 +81,34 @@ function render() {
 function monthNav() {
   return `<div class="month-nav">
     <button data-month="-1" aria-label="Previous month">‹</button>
-    <strong>${esc(monthLabel(ui.month))}</strong>
+    <strong>${ui.month === monthKey(new Date()) ? 'This Month' : esc(monthLabel(ui.month))}</strong>
     <button data-month="1" aria-label="Next month">›</button>
   </div>`;
 }
 
-function txRow(t, cats, goals) {
+// Row: category (or savings goal) as the title, note + person underneath,
+// amount on the right with the time (in History) or the day (elsewhere) under it.
+function txRow(t, cats, goals, { showTime = false } = {}) {
   const type = TYPES[t.type] || TYPES.expense;
-  let icon = '💸', title = t.note || type.label, sub = '';
+  let icon, title;
   if (t.type === 'expense' || t.type === 'income') {
     const c = cats[t.categoryId];
     icon = c?.emoji || (t.type === 'income' ? '💵' : '📦');
-    title = t.note || c?.name || 'Uncategorized';
-    sub = t.note ? (c?.name || 'Uncategorized') : '';
+    title = c?.name || 'Uncategorized';
   } else {
     const g = goals[t.goalId];
     icon = t.type === 'saving' ? '🐷' : '↩️';
-    title = t.note || (t.type === 'saving' ? 'Moved to savings' : 'Taken from savings');
-    sub = g ? `${g.emoji || '🎯'} ${g.name}` : 'General savings';
+    title = g ? `${t.type === 'saving' ? 'To' : 'From'} ${g.name}` : (t.type === 'saving' ? 'Moved to savings' : 'Taken from savings');
   }
+  const sub = [t.note, personName(t.memberId)].filter(Boolean).join(' · ');
+  const when = showTime
+    ? (t.createdAt ? new Date(t.createdAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }) : '')
+    : dayLabel(t.date);
   const sign = type.sign > 0 ? '+' : '−';
-  const who = personName(t.memberId);
   return `<li data-tx="${esc(t.id)}">
     <div class="ico">${esc(icon)}</div>
-    <div class="main"><div class="t">${esc(title)}</div><div class="s">${esc([sub || dayLabel(t.date), who].filter(Boolean).join(' · '))}</div></div>
-    <div class="amt ${type.cls}">${sign}${esc(money(t.amount))}</div>
+    <div class="main"><div class="t">${esc(title)}</div>${sub ? `<div class="s">${esc(sub)}</div>` : ''}</div>
+    <div class="right"><div class="amt ${type.cls}">${sign}${esc(money(t.amount))}</div>${when ? `<div class="when">${esc(when)}</div>` : ''}</div>
   </li>`;
 }
 
@@ -218,16 +221,28 @@ function peopleCard() {
 
 function renderHistory() {
   const cats = catMap(), goals = goalMap();
-  let txs = allTx().filter(t => t.date?.startsWith(ui.month));
-  if (ui.txFilter !== 'all') txs = txs.filter(t => ui.txFilter === 'saving' ? (t.type === 'saving' || t.type === 'withdraw') : t.type === ui.txFilter);
-  if (ui.person) txs = txs.filter(t => (t.memberId || 'none') === ui.person);
+  let all = allTx();
+  if (ui.person) all = all.filter(t => (t.memberId || 'none') === ui.person);
+  const summary = totals(all.filter(t => t.date?.startsWith(ui.month))); // Income / Expense / Balance for the month
+  if (ui.txFilter !== 'all') all = all.filter(t => ui.txFilter === 'saving' ? (t.type === 'saving' || t.type === 'withdraw') : t.type === ui.txFilter);
+  if (ui.day && !ui.day.startsWith(ui.month)) ui.day = null;
+  const txs = all.filter(t => ui.day ? t.date === ui.day : t.date?.startsWith(ui.month));
   const ps = people();
   const groups = {};
   for (const t of txs) (groups[t.date] ||= []).push(t);
   const filters = [['all', 'All'], ['expense', 'Expenses'], ['income', 'Income'], ['saving', 'Savings']];
+  const balance = summary.income - summary.expense;
 
   view.innerHTML = `
     ${monthNav()}
+    <section class="card cal">
+      ${calendar(all)}
+      <div class="cal-sum">
+        <div><div class="l">Income</div><div class="v income">${esc(money(summary.income))}</div></div>
+        <div class="mid"><div class="l">Expense</div><div class="v expense">${esc(money(summary.expense))}</div></div>
+        <div class="end"><div class="l">Balance</div><div class="v ${balance < 0 ? 'expense' : ''}">${esc(money(balance))}</div></div>
+      </div>
+    </section>
     <div class="seg">${filters.map(([v, l]) => `
       <label><input type="radio" name="txFilter" value="${v}" ${ui.txFilter === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}
     </div>
@@ -236,12 +251,64 @@ function renderHistory() {
       ${ps.map(p => `<option value="${esc(p.id)}" ${ui.person === p.id ? 'selected' : ''}>${esc(p.emoji || '🙂')} ${esc(p.name)}</option>`).join('')}
       <option value="none" ${ui.person === 'none' ? 'selected' : ''}>Not set</option>
     </select></label>` : ''}
-    <section class="card">
-      ${txs.length ? Object.entries(groups).map(([date, list]) => `
-        <div class="day-head">${esc(dayLabel(date))}</div>
-        <ul class="list">${list.map(t => txRow(t, cats, goals)).join('')}</ul>`).join('')
-        : '<div class="empty">No transactions in this month.</div>'}
-    </section>`;
+    ${ui.day ? `<div class="setting-row" style="padding:0 4px 8px">
+        <span class="muted small">Showing one day</span>
+        <button class="link-btn" data-action="clear-day">Show whole month</button>
+      </div>` : ''}
+    ${txs.length ? Object.entries(groups).map(([date, list]) => {
+      const out = sum(list.filter(t => t.type === 'expense'));
+      const inc = sum(list.filter(t => t.type === 'income'));
+      return `<section class="card day-card">
+        <div class="day-top">
+          <strong>${esc(longDay(date))}</strong>
+          <span>${inc ? `<span class="tag income">IN</span> <b>${esc(money(inc))}</b>` : ''}${inc && out ? '&nbsp;&nbsp;' : ''}${out ? `<span class="tag expense">OUT</span> <b>${esc(money(out))}</b>` : ''}</span>
+        </div>
+        <ul class="list">${list.map(t => txRow(t, cats, goals, { showTime: true })).join('')}</ul>
+      </section>`;
+    }).join('')
+      : `<section class="card"><div class="empty">${ui.day ? 'No transactions on this day.<br>Tap <strong>+</strong> to add one.' : 'No transactions in this month.'}</div></section>`}`;
+}
+
+function longDay(date) {
+  const [y, m, d] = date.split('-').map(Number);
+  return new Date(y, m - 1, d).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+// Amount inside a calendar tile: $205.91, $1,101, $12k
+function cellMoney(n) {
+  if (n >= 10000) return `$${Math.round(n / 1000)}k`;
+  if (n >= 1000) return `$${Math.round(n).toLocaleString('en-CA')}`;
+  return `$${n.toFixed(2)}`;
+}
+
+function calendar(txs) {
+  const [y, m] = ui.month.split('-').map(Number);
+  const first = new Date(y, m - 1, 1);
+  const offset = (first.getDay() + 6) % 7; // weeks start on Monday
+  const daysInMonth = new Date(y, m, 0).getDate();
+  const cellCount = Math.ceil((offset + daysInMonth) / 7) * 7;
+  const byDay = {};
+  for (const t of txs) {
+    const d = byDay[t.date] ||= { out: 0, inc: 0, other: 0 };
+    if (t.type === 'expense') d.out += t.amount;
+    else if (t.type === 'income') d.inc += t.amount;
+    else d.other += 1;
+  }
+  const weekdays = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  let cells = '';
+  for (let i = 0; i < cellCount; i++) {
+    const day = new Date(y, m - 1, 1 - offset + i); // includes faded days from the previous/next month
+    const date = `${monthKey(day)}-${String(day.getDate()).padStart(2, '0')}`;
+    const info = byDay[date];
+    const cls = ['cal-day', date.startsWith(ui.month) ? '' : 'other', date === today() ? 'today' : '', date === ui.day ? 'selected' : ''].join(' ');
+    cells += `<button class="${cls}" data-day="${date}" aria-label="${esc(dayLabel(date))}">
+      <span class="n">${day.getDate()}</span>
+      ${info?.inc ? `<span class="v income">${cellMoney(info.inc)}</span>` : ''}
+      ${info?.out ? `<span class="v expense">${cellMoney(info.out)}</span>` : ''}
+      ${info?.other && !info.inc && !info.out ? '<span class="v saving">•</span>' : ''}
+    </button>`;
+  }
+  return `<div class="cal-grid">${weekdays.map(w => `<div class="cal-wd">${w}</div>`).join('')}${cells}</div>`;
 }
 
 function renderCats() {
@@ -578,14 +645,21 @@ document.querySelector('.tabbar').addEventListener('click', e => {
   render();
   window.scrollTo(0, 0);
 });
-$('#fab').addEventListener('click', () => openTxForm(ui.tab === 'goals' ? { type: 'saving' } : {}));
+$('#fab').addEventListener('click', () => openTxForm(
+  ui.tab === 'goals' ? { type: 'saving' } : ui.tab === 'tx' && ui.day ? { date: ui.day } : {}));
 $('#syncBadge').addEventListener('click', () => { ui.tab = 'settings'; render(); });
 
 view.addEventListener('click', async e => {
-  const el = e.target.closest('[data-month],[data-tx],[data-cat],[data-goal],[data-member],[data-person],[data-goto],[data-action]');
+  const el = e.target.closest('[data-day],[data-month],[data-tx],[data-cat],[data-goal],[data-member],[data-person],[data-goto],[data-action]');
   if (!el) return;
   const d = el.dataset;
-  if (d.month) { ui.month = shiftMonth(ui.month, Number(d.month)); render(); }
+  if (d.day) {
+    if (!d.day.startsWith(ui.month)) { ui.month = d.day.slice(0, 7); ui.day = d.day; } // tapped a faded day of another month
+    else ui.day = ui.day === d.day ? null : d.day;
+    render();
+  }
+  else if (d.action === 'clear-day') { ui.day = null; render(); }
+  else if (d.month) { ui.month = shiftMonth(ui.month, Number(d.month)); ui.day = null; render(); }
   else if (d.member) openMemberForm(store.get(d.member));
   else if (d.person) { ui.person = d.person; ui.tab = 'tx'; render(); }
   else if (d.action === 'new-member') openMemberForm();

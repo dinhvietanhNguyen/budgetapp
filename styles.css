@@ -111,6 +111,45 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .list .amt { font-weight: 700; white-space: nowrap; }
 .day-head { font-size: 13px; color: var(--muted); font-weight: 600; margin: 14px 0 2px; }
 
+/* Calendar (History tab) */
+.cal { padding: 12px 10px 14px; }
+.cal-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.cal-wd { text-align: center; font-size: 12px; color: var(--muted); padding: 0 0 4px; }
+.cal-day {
+  position: relative; min-height: 56px; border: none; border-radius: 9px; cursor: pointer;
+  background: var(--bg); min-width: 0; overflow: hidden;
+  display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+  padding: 5px 1px 4px;
+}
+.cal-day .n { font-size: 15px; color: var(--brand); line-height: 1.1; }
+.cal-day .v { font-size: 9.5px; font-weight: 600; line-height: 1.15; white-space: nowrap; letter-spacing: -0.02em; }
+.cal-day.other { opacity: 0.45; }
+.cal-day.today::after {
+  content: ''; position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--text);
+}
+.cal-day.today .n { font-weight: 800; }
+.cal-day.selected { background: #fcd34d; opacity: 1; }
+.cal-day.selected .n { color: #1f2937; font-weight: 700; }
+.cal-day.selected .v.expense { color: #b91c1c; }
+.cal-day.selected .v.income { color: #15803d; }
+.cal-day.selected::after { background: #1f2937; }
+
+.cal-sum { display: flex; justify-content: space-between; margin-top: 16px; padding: 0 4px; }
+.cal-sum .l { font-size: 13px; color: var(--muted); }
+.cal-sum .v { font-size: 20px; font-weight: 700; letter-spacing: -0.01em; }
+.cal-sum .mid { text-align: center; }
+.cal-sum .end { text-align: right; }
+
+.day-card { padding: 0 16px 4px; }
+.day-top {
+  display: flex; justify-content: space-between; align-items: center;
+  padding: 13px 0 11px; border-bottom: 1px solid var(--line); font-size: 15px;
+  gap: 10px; flex-wrap: wrap;
+}
+.day-top .tag { font-size: 13px; font-weight: 500; }
+.list .right { text-align: right; flex: none; }
+.list .when { font-size: 12px; color: var(--muted); margin-top: 2px; }
+
 .empty { text-align: center; color: var(--muted); padding: 24px 8px; }
 
 .fab {

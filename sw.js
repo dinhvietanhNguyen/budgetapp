@@ -1,5 +1,5 @@
 // Service worker: makes the app open offline. Bump VERSION when you deploy changes.
-const VERSION = 'v2';
+const VERSION = 'v4';
 const CACHE = `budget-${VERSION}`;
 const SHELL = [
   './', 'index.html', 'styles.css', 'manifest.webmanifest',
