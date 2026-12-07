@@ -94,7 +94,10 @@ export async function signIn(email, password) {
 export async function signUp(email, password) {
   const sb = await getClient();
   if (!sb) throw new Error('Add your Supabase URL and key first.');
-  const { data, error } = await sb.auth.signUp({ email, password });
+  // Send the confirmation link back to this exact app address (e.g. https://user.github.io/budgetapp/),
+  // not Supabase's default Site URL. The address must also be listed in Supabase → Authentication → URL Configuration.
+  const emailRedirectTo = location.origin + location.pathname.replace(/index\.html$/, '');
+  const { data, error } = await sb.auth.signUp({ email, password, options: { emailRedirectTo } });
   if (error) throw error;
   session = data.session;
   if (!session) return 'confirm'; // email confirmation required

@@ -899,7 +899,7 @@ view.addEventListener('submit', async e => {
       const email = fd.get('email').trim(), password = fd.get('password');
       if (e.submitter?.value === 'up') {
         const r = await sync.signUp(email, password);
-        toast(r === 'confirm' ? 'Check your email to confirm, then sign in' : 'Account created');
+        toast(r === 'confirm' ? 'Check your email, tap the link, then come back here and sign in' : 'Account created');
       } else {
         await sync.signIn(email, password);
         toast('Signed in');
